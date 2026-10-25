@@ -1,0 +1,31 @@
+# Evidence and workpapers from real accounts describe that account's weaknesses.
+# They must never be committed to a public repository.
+evidence/
+demo-output/
+workpaper*.xlsx
+*.xlsx
+
+# Credentials, in case anyone ever puts them in the project folder
+.aws/
+*.pem
+*.key
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editors and macOS
+.vscode/
+.idea/
+.DS_Store

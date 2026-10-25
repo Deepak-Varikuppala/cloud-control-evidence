@@ -1,0 +1,74 @@
+name: Scheduled evidence collection
+
+# Observes the account every day so operating effectiveness can be assessed over a period.
+#
+# Off until configured. To switch it on, deploy infra/cce-audit-role.yaml and set these
+# repository variables (Settings > Secrets and variables > Actions > Variables):
+#   CCE_ROLE_ARN         the AuditRoleArn output of the stack
+#   CCE_EVIDENCE_BUCKET  the EvidenceBucketName output of the stack
+#   CCE_REGIONS          comma separated regions, e.g. eu-west-2,us-east-1
+#
+# No AWS keys are stored in GitHub. Each run exchanges a short lived GitHub OIDC token
+# for temporary read only credentials that expire within the hour.
+#
+# IMPORTANT: in a public repository, Actions logs, step summaries and artifacts can be
+# seen by anyone, and they contain this account's findings. Run scheduled collection from
+# a PRIVATE repository (a private copy of this one), never from the public portfolio repo.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # 06:17 UTC daily, off the hour to avoid queueing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: scheduled-evidence
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: vars.CCE_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CCE_ROLE_ARN }}
+          role-session-name: cce-${{ github.run_id }}
+          aws-region: ${{ vars.CCE_HOME_REGION || 'eu-west-2' }}
+
+      - name: Restore earlier observations
+        run: aws s3 sync "s3://${{ vars.CCE_EVIDENCE_BUCKET }}/evidence" evidence --only-show-errors
+
+      - name: Verify earlier evidence before adding to it
+        run: |
+          if [ -d evidence ] && [ -n "$(ls -A evidence)" ]; then cce verify evidence; fi
+
+      - name: Collect today's evidence
+        run: cce run --regions "${{ vars.CCE_REGIONS || 'eu-west-2' }}" --evidence evidence
+
+      - name: Store evidence
+        # Only the new run folder is uploaded. The bucket keeps every object version
+        # and Object Lock stops evidence being deleted or overwritten during retention.
+        run: aws s3 sync evidence "s3://${{ vars.CCE_EVIDENCE_BUCKET }}/evidence" --only-show-errors
+
+      - name: Build rolling 30 day workpaper
+        run: |
+          cce report --evidence evidence --since "$(date -u -d '30 days ago' +%F)" \
+            --out workpaper-last-30-days.xlsx
+          cce drift --evidence evidence | tail -n 40 >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workpaper-${{ github.run_id }}
+          path: workpaper-last-30-days.xlsx
+          retention-days: 14

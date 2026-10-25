@@ -1,0 +1,202 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  cloud-control-evidence: least privilege read only access for collecting control evidence,
+  an Auditors group for running the tool from a laptop, a GitHub Actions role that needs no
+  stored keys, and a tamper resistant bucket to keep the evidence in.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Description: GitHub user or organisation that owns the PRIVATE repository running scheduled collection
+  GitHubRepo:
+    Type: String
+    Description: Repository name, without the owner
+  GitHubBranch:
+    Type: String
+    Default: main
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Set to false if this account already has the GitHub OIDC provider
+  EvidenceRetentionDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    Description: Days each evidence file is protected from deletion or overwrite (Object Lock, governance mode)
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      # AWS validates GitHub's certificate against trusted root CAs; these thumbprints are
+      # required by the API but no longer relied on.
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  ReadOnlyPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: cce-read-only
+      Description: Exactly the read only calls cloud-control-evidence makes, and nothing else
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: IdentityAndAccess
+            Effect: Allow
+            Action:
+              - iam:GenerateCredentialReport
+              - iam:GetAccountPasswordPolicy
+              - iam:GetAccountSummary
+              - iam:GetCredentialReport
+              - iam:ListAttachedUserPolicies
+              - iam:ListGroupsForUser
+              - iam:ListServerCertificates
+              - iam:ListUserPolicies
+              - iam:ListUsers
+            Resource: "*"
+          - Sid: LoggingAndMonitoring
+            Effect: Allow
+            Action:
+              - cloudtrail:DescribeTrails
+              - cloudtrail:GetEventSelectors
+              - cloudtrail:GetTrailStatus
+              - config:DescribeConfigurationRecorderStatus
+              - config:DescribeConfigurationRecorders
+            Resource: "*"
+          - Sid: DataProtection
+            Effect: Allow
+            Action:
+              - ec2:GetEbsEncryptionByDefault
+              - s3:GetAccountPublicAccessBlock
+              - s3:GetBucketLocation
+              - s3:GetBucketPolicy
+              - s3:GetBucketPublicAccessBlock
+              - s3:ListAllMyBuckets
+            Resource: "*"
+          - Sid: NetworkSecurity
+            Effect: Allow
+            Action:
+              - ec2:DescribeRegions
+              - ec2:DescribeSecurityGroups
+            Resource: "*"
+          - Sid: Cryptography
+            Effect: Allow
+            Action:
+              - acm:DescribeCertificate
+              - acm:ListCertificates
+              - elasticloadbalancing:DescribeListeners
+              - elasticloadbalancing:DescribeLoadBalancers
+              - elasticloadbalancing:DescribeSSLPolicies
+              - kms:DescribeKey
+              - kms:GetKeyRotationStatus
+              - kms:ListKeys
+            Resource: "*"
+
+  AuditorsGroup:
+    Type: AWS::IAM::Group
+    Properties:
+      GroupName: Auditors
+      ManagedPolicyArns: [!Ref ReadOnlyPolicy]
+
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub cce-evidence-${AWS::AccountId}-${AWS::Region}
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: GOVERNANCE
+            Days: !Ref EvidenceRetentionDays
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  EvidenceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref EvidenceBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt EvidenceBucket.Arn
+              - !Sub "${EvidenceBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  AuditRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cce-github-audit
+      Description: Assumed by scheduled GitHub Actions runs to collect control evidence
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - MakeProvider
+                - !Ref GitHubOidcProvider
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${GitHubBranch}
+      ManagedPolicyArns: [!Ref ReadOnlyPolicy]
+      Policies:
+        - PolicyName: evidence-bucket-append-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListEvidence
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt EvidenceBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ["evidence", "evidence/*"]
+              - Sid: ReadAndAddEvidence
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${EvidenceBucket.Arn}/evidence/*"
+
+Outputs:
+  AuditRoleArn:
+    Description: Set as the CCE_ROLE_ARN repository variable
+    Value: !GetAtt AuditRole.Arn
+  EvidenceBucketName:
+    Description: Set as the CCE_EVIDENCE_BUCKET repository variable
+    Value: !Ref EvidenceBucket
+  AuditorsGroupName:
+    Description: Add the IAM user you run the tool with locally to this group
+    Value: !Ref AuditorsGroup
