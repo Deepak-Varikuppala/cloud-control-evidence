@@ -39,6 +39,7 @@ The demo builds a fictional company's AWS account (Northwind Retail) inside [mot
   20261018T033808Z  LOG-02  FAIL to PASS, resolved: northwind-org-trail [eu-west-2]
   20261018T033808Z  NET-01  PASS to FAIL, new: sg-5651... (temp-debug) [eu-west-2]: Port(s) 22 open to 0.0.0.0/0
   20261025T033808Z  IAM-03  FAIL to PASS, resolved: account password policy [global]
+  20261025T033808Z  IAM-04  FAIL to PASS, resolved: account password policy [global]
   20261025T033808Z  IAM-08  FAIL to PASS, resolved: bob.finance [global]
   20261025T033808Z  NET-01  FAIL to PASS, resolved: sg-5651... (temp-debug) [eu-west-2]
 ```
