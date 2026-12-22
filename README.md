@@ -6,7 +6,7 @@
 
 Automated, re-performable control evidence for AWS, written the way an IT auditor works rather than the way a scanner works.
 
-The tool tests 23 controls mapped to the CIS AWS Foundations Benchmark through read only API access. For every control it records the population tested, each exception, and the raw data behind the conclusion in a dated, hashed evidence file. Run on a schedule, it observes the account across a period, shows where controls drifted between observations, and reaches a conclusion for the period as a whole in an Excel workpaper.
+The tool tests 24 controls mapped to the CIS AWS Foundations Benchmark through read only API access. For every control it records the population tested, each exception, and the raw data behind the conclusion in a dated, hashed evidence file. Run on a schedule, it observes the account across a period, shows where controls drifted between observations, and reaches a conclusion for the period as a whole in an Excel workpaper.
 
 ## Why this exists
 
@@ -73,6 +73,7 @@ The workpaper is written to `demo-output/northwind-demo-workpaper.xlsx`. Every C
 | IAM-06 | Credentials unused for the threshold period are disabled | Medium | 1.12 |
 | IAM-07 | Access keys are rotated within the threshold period | Medium | 1.14 |
 | IAM-08 | Users receive permissions only through groups | Medium | 1.15 |
+| IAM-09 | The root user is not used for everyday tasks | High | 1.7 |
 | LOG-01 | CloudTrail records management activity in every region | High | 3.1 |
 | LOG-02 | CloudTrail log file validation is enabled | Medium | 3.2 |
 | LOG-03 | CloudTrail logs are encrypted with a customer managed KMS key | Low | 3.5 |
@@ -101,7 +102,7 @@ cce run --rotation-days 60 --unused-days 30 --min-password-length 16
 
 ```mermaid
 flowchart LR
-    A[AWS account] -- read only API calls --> B[23 control tests]
+    A[AWS account] -- read only API calls --> B[24 control tests]
     B --> C[Evidence folder per observation<br/>one JSON file per control<br/>manifest + SHA256SUMS]
     C -- repeated daily --> D[(Evidence over a period)]
     D --> E[Drift and period assessment]
@@ -153,6 +154,7 @@ cce verify                                               # check no evidence has
 * Observations are points in time. A change made and reversed between two observations is not detected. Daily observation narrows that gap; AWS Config history or CloudTrail would close it.
 * The tool tests configuration. It does not review whether the configuration is appropriate for the business, which remains a judgement for the auditor.
 * Change management controls are out of scope, because they are evidenced by process records (tickets, approvals) rather than configuration.
+* In the demo, the simulator's credential report has no row for the root user, so IAM-09 shows N/A. Real AWS always includes that row.
 * In the demo, the simulator returns a fixed 2012 expiry date for every IAM server certificate, so CRY-03's day count is not meaningful there. Against real AWS the true date is used.
 
 ## Development
