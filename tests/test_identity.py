@@ -150,3 +150,41 @@ def test_parse_aws_date_handles_markers():
     assert parse_aws_date("") is None
     parsed = parse_aws_date("2026-01-02T03:04:05+00:00")
     assert parsed.year == 2026 and parsed.utcoffset() == timedelta(0)
+
+
+def _root_row(ctx, **fields):
+    row = {
+        k: "N/A"
+        for k in (
+            "password_last_used",
+            "access_key_1_last_used_date",
+            "access_key_2_last_used_date",
+        )
+    }
+    row.update(fields)
+    row["user"] = "<root_account>"
+    ctx._credential_report = [row]
+    return ctx
+
+
+def test_root_not_used_recently_passes(aws, make_ctx, check):
+    old = (make_ctx().now - timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    out = check("IAM-09", _root_row(make_ctx(), password_last_used=old))
+    assert out.status is Status.PASS
+
+
+def test_recent_root_sign_in_and_key_use_are_exceptions(aws, make_ctx, check):
+    ctx = make_ctx()
+    recent = (ctx.now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    out = check(
+        "IAM-09",
+        _root_row(ctx, password_last_used=recent, access_key_1_last_used_date=recent),
+    )
+    assert out.status is Status.FAIL
+    assert len(out.exceptions) == 2
+    assert "Signed in to the console 3 days ago" in out.exceptions[0].detail
+
+
+def test_root_never_used_passes(aws, make_ctx, check):
+    out = check("IAM-09", _root_row(make_ctx(), password_last_used="no_information"))
+    assert out.status is Status.PASS

@@ -36,7 +36,7 @@ def _ssh_group(aws, open_to_world: bool):
 
 def test_every_control_has_complete_metadata():
     controls = [c for c, _ in all_controls()]
-    assert len(controls) == len({c.control_id for c in controls}) == 23
+    assert len(controls) == len({c.control_id for c in controls}) == 24
     for c in controls:
         for attr in (
             "title",
@@ -77,7 +77,7 @@ def test_full_run_writes_one_evidence_file_per_control(aws, make_ctx, tmp_path):
     ]
     run_dir = write_run(results, make_ctx(), tmp_path)
     files = sorted(p.name for p in run_dir.glob("*.json"))
-    assert len(files) == 24  # 23 controls plus the manifest
+    assert len(files) == 25  # 24 controls plus the manifest
     record = json.loads((run_dir / "NET-02.json").read_text())
     assert record["control"]["control_id"] == "NET-02"
     assert record["result"]["status"] in {"PASS", "FAIL"}

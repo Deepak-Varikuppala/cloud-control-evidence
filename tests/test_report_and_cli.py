@@ -36,7 +36,7 @@ def test_demo_end_to_end(tmp_path, capsys):
     assessment = {
         row[0]: row for row in wb["Period assessment"].iter_rows(min_row=2, values_only=True)
     }
-    assert len(assessment) == 23
+    assert len(assessment) == 24
     assert assessment["NET-01"][-1].startswith("Not effective throughout the period")
     assert assessment["IAM-01"][-1] == "Operated effectively throughout the period"
     assert assessment["CRY-05"][-1] == "Not applicable in the period"
@@ -45,7 +45,7 @@ def test_demo_end_to_end(tmp_path, capsys):
     assert any(r[0] == "NET-01" and r[4] == "PASS" and r[5] == "FAIL" for r in changes)
 
     index = list(wb["Evidence index"].iter_rows(min_row=2, values_only=True))
-    assert len(index) == 69
+    assert len(index) == 72
     assert {r[-1] for r in index} == {"Intact"}
 
     exceptions = list(wb["Exceptions"].iter_rows(min_row=2, values_only=True))
@@ -79,7 +79,7 @@ def test_verify_and_report_commands(tmp_path, capsys):
 def test_controls_markdown(capsys):
     assert main(["controls", "--markdown"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
-    assert len(lines) == 2 + 23
+    assert len(lines) == 2 + 24
     assert lines[2].startswith("| IAM-01 |")
 
 
@@ -93,7 +93,7 @@ def test_run_command_against_simulated_account(aws, tmp_path, capsys):
     evidence = tmp_path / "evidence"
     assert main(["run", "--regions", "eu-west-2", "--evidence", str(evidence)]) == 0
     printed = capsys.readouterr().out
-    assert "Testing 23 controls in account 123456789012" in printed
+    assert "Testing 24 controls in account 123456789012" in printed
     assert "ERROR: 0" in printed
     assert main(["verify", str(evidence)]) == 0
 
