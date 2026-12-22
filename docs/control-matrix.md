@@ -16,6 +16,7 @@ CIS references are to the CIS Amazon Web Services Foundations Benchmark v3.0.0. 
 | IAM-06 | Credentials unused for the threshold period are disabled | Medium | 1.12 | global | No enabled credential has gone unused for the threshold or longer (default 45 days). |
 | IAM-07 | Access keys are rotated within the threshold period | Medium | 1.14 | global | No active access key is older than the threshold (default 90 days). |
 | IAM-08 | Users receive permissions only through groups | Medium | 1.15 | global | No user has a directly attached managed policy or an inline policy. |
+| IAM-09 | The root user is not used for everyday tasks | High | 1.7 | global | The root user has not signed in or used an access key in the last 30 days. |
 | LOG-01 | CloudTrail records management activity in every region | High | 3.1 | global | At least one trail is multi-region, is currently logging, and records both read and write management events. |
 | LOG-02 | CloudTrail log file validation is enabled | Medium | 3.2 | global | Every trail has log file validation enabled. |
 | LOG-03 | CloudTrail logs are encrypted with a customer managed KMS key | Low | 3.5 | global | Every trail specifies a KMS key. |
@@ -129,6 +130,18 @@ CIS references are to the CIS Amazon Web Services Foundations Benchmark v3.0.0. 
 **Test procedure.** List every IAM user, then list the managed policies attached to and the inline policies embedded in each one.
 
 **Pass criteria.** No user has a directly attached managed policy or an inline policy.
+
+### IAM-09: The root user is not used for everyday tasks
+
+**Risk:** High  
+**CIS reference:** 1.7  
+**Scope:** account wide
+
+**Control objective.** The root user has unrestricted access that no policy can limit, and its actions cannot be traced to a named person. It should be locked away and used only for the few tasks that need it, so any recent use is worth explaining.
+
+**Test procedure.** Generate the IAM credential report and read the root user's row: the date its password was last used and the date each of its access keys was last used. Compare each date with the time of the test.
+
+**Pass criteria.** The root user has not signed in or used an access key in the last 30 days.
 
 ## Logging and monitoring
 
