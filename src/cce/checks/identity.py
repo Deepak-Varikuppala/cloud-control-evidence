@@ -11,6 +11,7 @@ from . import conclude
 
 DOMAIN = "Identity and access"
 ROOT = "<root_account>"
+ROOT_USE_DAYS = 30
 
 # Credential report columns kept as evidence. Everything the conclusions rely on, nothing else.
 REPORT_FIELDS = (
@@ -347,3 +348,47 @@ def permissions_through_groups(ctx: AwsContext) -> Outcome:
                 parts.append(f"inline: {', '.join(inline)}")
             exceptions.append(Exception_(name, "Direct permissions (" + "; ".join(parts) + ")"))
     return conclude(exceptions, len(users), {"users": detail}, noun="IAM users")
+
+
+@control(
+    control_id="IAM-09",
+    title="The root user is not used for everyday tasks",
+    domain=DOMAIN,
+    objective="The root user has unrestricted access that no policy can limit, and its actions "
+    "cannot be traced to a named person. It should be locked away and used only for the few "
+    "tasks that need it, so any recent use is worth explaining.",
+    test_procedure="Generate the IAM credential report and read the root user's row: the date "
+    "its password was last used and the date each of its access keys was last used. Compare "
+    "each date with the time of the test.",
+    pass_criteria="The root user has not signed in or used an access key in the last 30 days.",
+    cis_reference="1.7",
+    risk=Risk.HIGH,
+)
+def root_not_used(ctx: AwsContext) -> Outcome:
+    limit = ROOT_USE_DAYS
+    rows = [r for r in ctx.credential_report() if r["user"] == ROOT]
+    exceptions: list[Exception_] = []
+    if rows:
+        root = rows[0]
+        uses = [("Signed in to the console", root.get("password_last_used"))]
+        uses += [
+            (f"Used access key {n}", root.get(f"access_key_{n}_last_used_date")) for n in (1, 2)
+        ]
+        for what, value in uses:
+            when = parse_aws_date(value)
+            if when and days_between(when, ctx.now) < limit:
+                age = days_between(when, ctx.now)
+                exceptions.append(
+                    Exception_("root user", f"{what} {age} days ago ({when.date().isoformat()})")
+                )
+    return conclude(
+        exceptions,
+        len(rows),
+        {
+            "threshold_days": limit,
+            "tested_at": ctx.now.isoformat(),
+            "credential_report": _report_evidence(rows),
+        },
+        noun="root user",
+        passed=f"The root user has not been used in the last {limit} days.",
+    )
