@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   cloud-control-evidence: least privilege read only access for collecting control evidence,
-  an Auditors group for running the tool from a laptop, a GitHub Actions role that needs no
-  stored keys, and a tamper resistant bucket to keep the evidence in.
+  a GitHub Actions role that needs no stored keys, and a tamper resistant bucket to keep
+  the evidence in.
 
 Parameters:
   GitHubOwner:
@@ -100,12 +100,6 @@ Resources:
               - kms:ListKeys
             Resource: "*"
 
-  AuditorsGroup:
-    Type: AWS::IAM::Group
-    Properties:
-      GroupName: Auditors
-      ManagedPolicyArns: [!Ref ReadOnlyPolicy]
-
   EvidenceBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -171,7 +165,13 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${GitHubBranch}
+              StringLike:
+                # This repository's OIDC tokens carry the ID augmented subject, where GitHub
+                # appends the numeric owner and repository IDs:
+                #   repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:refs/heads/<branch>
+                # The IDs are wildcarded (owner login and repo name are already unique), and
+                # the branch is pinned so only the default branch may assume this role.
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@*/${GitHubRepo}@*:ref:refs/heads/${GitHubBranch}
       ManagedPolicyArns: [!Ref ReadOnlyPolicy]
       Policies:
         - PolicyName: evidence-bucket-append-only
@@ -197,6 +197,3 @@ Outputs:
   EvidenceBucketName:
     Description: Set as the CCE_EVIDENCE_BUCKET repository variable
     Value: !Ref EvidenceBucket
-  AuditorsGroupName:
-    Description: Add the IAM user you run the tool with locally to this group
-    Value: !Ref AuditorsGroup
