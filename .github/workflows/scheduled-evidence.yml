@@ -16,8 +16,9 @@ name: Scheduled evidence collection
 # a PRIVATE repository (a private copy of this one), never from the public portfolio repo.
 
 on:
-  schedule:
-    - cron: "17 6 * * *"   # 06:17 UTC daily, off the hour to avoid queueing
+  # Scheduled daily collection runs from the private cce-evidence-runner repository, where the
+  # findings stay private. This public copy keeps the workflow for reference and can only be
+  # started by hand, so it never posts an account's findings in public logs.
   workflow_dispatch:
 
 permissions:
